@@ -1,0 +1,27 @@
+/*
+
+This CSS file will be included with your plugin, and
+available in the app when your plugin is enabled.
+
+If your plugin does not need CSS, delete this file.
+
+*/
+
+.task-note-field {
+    margin-bottom: 15px;
+}
+
+.task-note-field label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: 500;
+}
+
+.task-note-input {
+    width: 100%;
+    padding: 8px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 4px;
+    background: var(--background-primary);
+    color: var(--text-normal);
+}

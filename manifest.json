@@ -1,0 +1,11 @@
+{
+  "id": "tag-task-notes",
+  "name": "Tag Task Notes",
+  "version": "1.0.0",
+  "minAppVersion": "0.15.0",
+  "description": "Create structured notes from tasks with hierarchical tags, emoji support, and bidirectional task-status synchronization.",
+  "author": "Nacho",
+  "authorUrl": "",
+  "fundingUrl": "",
+  "isDesktopOnly": false
+}
