@@ -1,30 +1,19 @@
-import { App, Modal, Setting, TFile } from "obsidian";
-import { PluginSettings } from "../settings/Settings";
+import { App, Setting } from "obsidian";
+import { PluginSettings, NoteType } from "../settings/Settings";
 import { FileSuggest } from "./TextInputSuggest";
-import {
-  AreaSuggest,
-  SubareaSuggest,
-  ProjectSuggest,
-} from "./TextInputSuggest";
+import { BaseNoteModal } from "./BaseNoteModal";
 
-export class IndependentNoteModal extends Modal {
-  basePath: string;
-  settings: PluginSettings;
-  emojiMap: Map<string, string>;
-  titleValue: string = "";
-  parentNoteValue: string = "";
-  areaValue: string = "";
-  subareaValue: string = "";
-  projectValue: string = "";
-  onSubmit: (
+export class IndependentNoteModal extends BaseNoteModal {
+  private parentNoteValue: string = "";
+  private noteTypeValue: NoteType;
+  private onSubmit: (
     title: string,
     parentNote: string,
     area: string,
     subarea: string,
     project: string,
+    noteType: NoteType,
   ) => void;
-
-  private pathPreviewEl: HTMLElement;
 
   constructor(
     app: App,
@@ -37,225 +26,114 @@ export class IndependentNoteModal extends Modal {
       area: string,
       subarea: string,
       project: string,
+      noteType: NoteType,
     ) => void,
   ) {
-    super(app);
-    this.basePath = basePath;
-    this.settings = settings;
-    this.emojiMap = emojiMap;
+    super(app, basePath, settings, emojiMap);
+    this.noteTypeValue = settings.defaultNoteType;
     this.onSubmit = onSubmit;
+
+    // If using daily note as parent, pre-fill with daily note path
+    if (settings.useDailyNoteAsParent) {
+      this.parentNoteValue = this.getDailyNotePath();
+    }
+  }
+
+  /**
+   * Get the daily note path for today using Obsidian's Daily Notes configuration
+   */
+  private getDailyNotePath(): string {
+    const now = window.moment();
+
+    // Get Daily Notes plugin settings
+    // @ts-ignore - accessing internal API
+    const dailyNotesPlugin = this.app.internalPlugins?.plugins?.["daily-notes"];
+
+    if (dailyNotesPlugin && dailyNotesPlugin.enabled) {
+      // @ts-ignore - accessing internal API
+      const dailyNotesSettings = dailyNotesPlugin.instance?.options || {};
+      const format = dailyNotesSettings.format || "YYYY-MM-DD";
+      const folder = dailyNotesSettings.folder || "";
+
+      const dailyNoteName = now.format(format);
+      const dailyNotePath = folder
+        ? `${folder}/${dailyNoteName}.md`
+        : `${dailyNoteName}.md`;
+
+      return dailyNotePath;
+    }
+
+    // Fallback to default format if Daily Notes plugin is not enabled
+    const dailyNoteName = now.format("YYYY-MM-DD");
+    return `${dailyNoteName}.md`;
   }
 
   onOpen() {
     const { contentEl } = this;
 
+    // Modal title
     const titleEl = contentEl.createEl("h2", { text: "Create new note" });
     titleEl.style.marginBottom = "1em";
 
+    /*Description
     const descEl = contentEl.createDiv({ cls: "setting-item-description" });
     descEl.setText(
-      "Create a new note and link it to a parent note with a task",
+      "Create a new note and link it to a parent note with an item",
     );
     descEl.style.marginBottom = "1.5em";
     descEl.style.opacity = "0.7";
+    */
 
-    // Title input
+    // Title input (full width) - usando método reutilizable
+    this.createFullWidthTitleInput(contentEl);
+
+    // Parent note selection (always show, pre-filled if using daily note)
     new Setting(contentEl)
-      .setName("Note title")
-      .setDesc("The title for the new note")
-      .addText((text) => {
-        text.setPlaceholder("Enter note title...").onChange((value) => {
-          this.titleValue = value;
-          this.updatePathPreview();
-        });
-        // Make the input field wider
-        text.inputEl.style.width = "100%";
-        setTimeout(() => text.inputEl.focus(), 10);
-      });
-
-    // Parent note selection (only show if not using daily note)
-    if (!this.settings.useDailyNoteAsParent) {
-      new Setting(contentEl)
-        .setName("Parent note")
-        .setDesc("The note where the task will be added")
-        .addSearch((search) => {
-          new FileSuggest(this.app, search.inputEl);
-          search.setPlaceholder("Select parent note...").onChange((value) => {
+      .setName("Parent note")
+      .setDesc(
+        this.settings.useDailyNoteAsParent
+          ? "The note where the task will be added (defaults to today's daily note)"
+          : "The note where the task will be added",
+      )
+      .addSearch((search) => {
+        new FileSuggest(this.app, search.inputEl);
+        search
+          .setPlaceholder("Select parent note...")
+          .setValue(this.parentNoteValue)
+          .onChange((value) => {
             this.parentNoteValue = value;
           });
-        });
-    }
+      });
 
-    contentEl.createEl("hr", {
-      attr: {
-        style:
-          "margin: 1.5em 0; border: none; border-top: 1px solid var(--background-modifier-border);",
-      },
-    });
+    // Organization header
+    this.createOrganizationHeader(contentEl);
 
-    contentEl.createDiv({
-      cls: "setting-item-description",
-      text: "Organization (optional)",
-      attr: { style: "margin-bottom: 1em; font-weight: 500;" },
-    });
+    // Organization fields
+    this.createOrganizationFields(contentEl);
 
-    if (this.settings.enableArea) {
-      new Setting(contentEl)
-        .setName("🗃️ Area")
-        .setDesc("Top-level category for your note")
-        .addText((text) => {
-          text
-            .setPlaceholder("e.g., Work, Personal, Projects...")
-            .onChange((value) => {
-              this.areaValue = value;
-              this.updatePathPreview();
-            });
-
-          new AreaSuggest(
-            this.app,
-            text.inputEl,
-            this.basePath,
-            this.emojiMap,
-            this.settings.enableEmojiTags,
-          );
-        });
-    }
-
-    if (this.settings.enableSubarea) {
-      new Setting(contentEl)
-        .setName("📂 Subarea")
-        .setDesc("Second-level category within the area")
-        .addText((text) => {
-          text.setPlaceholder("Select subarea...").onChange((value) => {
-            this.subareaValue = value;
-            this.updatePathPreview();
-          });
-
-          new SubareaSuggest(
-            this.app,
-            text.inputEl,
-            this.basePath,
-            () => this.areaValue,
-            this.emojiMap,
-            this.settings.enableEmojiTags,
-          );
-        });
-    }
-
-    if (this.settings.enableProject) {
-      new Setting(contentEl)
-        .setName("📄 Project")
-        .setDesc("Specific project for the note")
-        .addText((text) => {
-          text
-            .setPlaceholder("e.g., Work, Personal, Projects...")
-            .onChange((value) => {
-              this.projectValue = value;
-              this.updatePathPreview();
-            });
-
-          new ProjectSuggest(
-            this.app,
-            text.inputEl,
-            this.basePath,
-            () => this.areaValue,
-            () => this.subareaValue,
-            this.emojiMap,
-            this.settings.enableEmojiTags,
-          );
-
-          text.inputEl.addEventListener("keypress", (e) => {
-            if (e.key === "Enter") {
-              this.handleSubmit();
-            }
-          });
-        });
-    }
-
-    contentEl.createEl("hr", {
-      attr: {
-        style:
-          "margin: 1.5em 0; border: none; border-top: 1px solid var(--background-modifier-border);",
-      },
-    });
-
-    const previewContainer = contentEl.createDiv({ cls: "setting-item" });
-    const previewInfo = previewContainer.createDiv({
-      cls: "setting-item-info",
-    });
-    previewInfo.createDiv({
-      cls: "setting-item-name",
-      text: "📍 Note location",
-    });
-
-    this.pathPreviewEl = previewInfo.createDiv({
-      cls: "setting-item-description",
-    });
-    this.updatePathPreview();
-
-    this.pathPreviewEl.style.fontFamily = "var(--font-monospace)";
-    this.pathPreviewEl.style.fontSize = "0.9em";
-    this.pathPreviewEl.style.padding = "0.5em";
-    this.pathPreviewEl.style.backgroundColor = "var(--background-secondary)";
-    this.pathPreviewEl.style.borderRadius = "4px";
-    this.pathPreviewEl.style.marginTop = "0.5em";
-
-    contentEl.createDiv({ attr: { style: "height: 1em;" } });
-
+    // Note type dropdown
     new Setting(contentEl)
-      .addButton((btn) =>
-        btn
-          .setButtonText("Create Note")
-          .setCta()
-          .setTooltip("Create the note and add task to parent")
-          .onClick(() => {
-            this.handleSubmit();
-          }),
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText("Cancel")
-          .setTooltip("Cancel without creating a note")
-          .onClick(() => {
-            this.close();
-          }),
-      );
-  }
+      .setName("Note type")
+      .setDesc("Select the type of note to create")
+      .addDropdown((dropdown) => {
+        dropdown
+          .addOption("task-note", "Task Note")
+          .addOption("project-note", "Project Note")
+          .setValue(this.noteTypeValue)
+          .onChange((value) => {
+            this.noteTypeValue = value as NoteType;
+          });
+      });
 
-  updatePathPreview() {
-    if (!this.pathPreviewEl) return;
+    // Path preview
+    this.createPathPreview(contentEl);
 
-    const parts: string[] = [];
-
-    if (this.basePath) {
-      parts.push(this.basePath);
-    }
-
-    if (this.areaValue) {
-      parts.push(this.areaValue);
-    }
-
-    if (this.subareaValue) {
-      parts.push(this.subareaValue);
-    }
-
-    if (this.projectValue) {
-      parts.push(this.projectValue);
-    }
-
-    // Generate timestamp for the filename
-    const now = (window as any).moment();
-    const timestamp = now.format("YYMMDDHHmmss");
-    const filename = `${timestamp}.md`;
-
-    if (parts.length === 0) {
-      this.pathPreviewEl.setText(`(vault root)/${filename}`);
-      this.pathPreviewEl.style.opacity = "0.5";
-    } else {
-      const path = parts.join("/");
-      this.pathPreviewEl.setText(`${path}/${filename}`);
-      this.pathPreviewEl.style.opacity = "1";
-    }
+    // Action buttons
+    this.createActionButtons(
+      contentEl,
+      "Create Note",
+      "Create the note and add task to parent",
+    );
   }
 
   handleSubmit() {
@@ -273,8 +151,8 @@ export class IndependentNoteModal extends Modal {
       return;
     }
 
-    // Only validate parent note if not using daily note
-    if (!this.settings.useDailyNoteAsParent && !this.parentNoteValue.trim()) {
+    // Validate parent note is always required
+    if (!this.parentNoteValue.trim()) {
       // Find parent note setting
       const settings = this.contentEl.querySelectorAll(".setting-item");
       const parentSetting = settings[1] as HTMLElement;
@@ -294,12 +172,8 @@ export class IndependentNoteModal extends Modal {
       this.areaValue,
       this.subareaValue,
       this.projectValue,
+      this.noteTypeValue,
     );
     this.close();
-  }
-
-  onClose() {
-    const { contentEl } = this;
-    contentEl.empty();
   }
 }

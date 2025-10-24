@@ -127,21 +127,32 @@ export default class TaskNotePlugin extends Plugin {
     // Register tag rename command
     this.addCommand(this.tagRenameCommand.getCommandDefinition());
 
-    // Register create note from task command (always enabled)
+    // Register smart context-aware create note command
     this.addCommand({
-      id: "create-note-from-task",
-      name: "Create note from task",
-      editorCallback: (editor: Editor, view: MarkdownView) => {
-        this.taskNoteCreator.createNoteFromTask(editor);
-      },
-    });
-
-    // Register create independent note command (always enabled)
-    this.addCommand({
-      id: "create-independent-note",
+      id: "create-note",
       name: "Create note",
-      callback: () => {
-        this.independentNoteCreator.createIndependentNote();
+      editorCheckCallback: (
+        checking: boolean,
+        editor: Editor,
+        view: MarkdownView,
+      ) => {
+        // Check if there's a task/item on the current line
+        const cursor = editor.getCursor();
+        const line = editor.getLine(cursor.line);
+        const hasTask = /^\s*-\s*(\[[ x]\]\s*)?(.+)/.test(line);
+
+        if (checking) {
+          // Always return true - command is always available
+          return true;
+        }
+
+        // If there's a task on the current line, create from task
+        if (hasTask) {
+          this.taskNoteCreator.createNoteFromTask(editor);
+        } else {
+          // Otherwise, create independent note
+          this.independentNoteCreator.createIndependentNote();
+        }
       },
     });
   }

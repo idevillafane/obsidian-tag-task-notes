@@ -1,11 +1,11 @@
 export type TaskInsertPosition = "end" | "start" | "heading";
+export type NoteType = "task-note" | "project-note";
 
 export interface PluginSettings {
   noteFolder: string;
   useTemplate: boolean;
   templatePath: string;
-  enableCommandPalette: boolean;
-  enableHotkey: boolean;
+  includeTimestampInTitle: boolean;
   enableContextMenu: boolean;
   enableRibbon: boolean;
   enableArea: boolean;
@@ -17,14 +17,19 @@ export interface PluginSettings {
   taskInsertPosition: TaskInsertPosition;
   taskInsertHeading: string;
   useDailyNoteAsParent: boolean;
+  defaultNoteType: NoteType;
+  // Date and time customization
+  customizeDateTimeFormat: boolean;
+  customDateFormat: string;
+  customTimeFormat: string;
+  skipParentFromDailyNote: boolean;
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
   noteFolder: "",
   useTemplate: false,
   templatePath: "",
-  enableCommandPalette: true,
-  enableHotkey: true,
+  includeTimestampInTitle: true,
   enableContextMenu: true,
   enableRibbon: true,
   enableArea: true,
@@ -35,4 +40,10 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   taskInsertPosition: "end",
   taskInsertHeading: "Tasks",
   useDailyNoteAsParent: false,
+  defaultNoteType: "task-note",
+  // Date and time customization defaults
+  customizeDateTimeFormat: false,
+  customDateFormat: "DD/MM/YYYY",
+  customTimeFormat: "HH:mm",
+  skipParentFromDailyNote: false,
 };

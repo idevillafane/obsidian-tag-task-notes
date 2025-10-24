@@ -1,5 +1,5 @@
 import { App, Notice, TFile, TFolder } from "obsidian";
-import { PluginSettings } from "../settings/Settings";
+import { PluginSettings, NoteType } from "../settings/Settings";
 import { IndependentNoteModal } from "../ui/IndependentNoteModal";
 import { TemplateProcessor } from "../services/template/TemplateProcessor";
 import { FrontmatterBuilder } from "../services/template/FrontmatterBuilder";
@@ -28,7 +28,10 @@ export class IndependentNoteCreator {
 
     // Initialize specialized services
     this.templateProcessor = new TemplateProcessor(app);
-    this.frontmatterBuilder = new FrontmatterBuilder(this.templateProcessor);
+    this.frontmatterBuilder = new FrontmatterBuilder(
+      this.templateProcessor,
+      settings,
+    );
     this.emojiTagBuilder = new EmojiTagBuilder(
       emojiMap,
       settings.enableEmojiTags,
@@ -116,41 +119,19 @@ export class IndependentNoteCreator {
       this.settings.noteFolder,
       this.settings,
       this.emojiMap,
-      async (title, parentNote, area, subarea, project) => {
-        await this.createNote(title, parentNote, area, subarea, project);
+      async (title, parentNote, area, subarea, project, noteType) => {
+        await this.createNote(
+          title,
+          parentNote,
+          area,
+          subarea,
+          project,
+          noteType,
+        );
       },
     );
 
     modal.open();
-  }
-
-  /**
-   * Get the daily note path for today using Obsidian's Daily Notes configuration
-   */
-  private getDailyNotePath(): string {
-    const now = window.moment();
-
-    // Get Daily Notes plugin settings
-    // @ts-ignore - accessing internal API
-    const dailyNotesPlugin = this.app.internalPlugins?.plugins?.["daily-notes"];
-
-    if (dailyNotesPlugin && dailyNotesPlugin.enabled) {
-      // @ts-ignore - accessing internal API
-      const dailyNotesSettings = dailyNotesPlugin.instance?.options || {};
-      const format = dailyNotesSettings.format || "YYYY-MM-DD";
-      const folder = dailyNotesSettings.folder || "";
-
-      const dailyNoteName = now.format(format);
-      const dailyNotePath = folder
-        ? `${folder}/${dailyNoteName}.md`
-        : `${dailyNoteName}.md`;
-
-      return dailyNotePath;
-    }
-
-    // Fallback to default format if Daily Notes plugin is not enabled
-    const dailyNoteName = now.format("YYYY-MM-DD");
-    return `${dailyNoteName}.md`;
   }
 
   /**
@@ -162,12 +143,10 @@ export class IndependentNoteCreator {
     area: string,
     subarea: string,
     project: string,
+    noteType: NoteType,
   ): Promise<void> {
     try {
-      // If using daily note as parent, get today's daily note path
-      if (this.settings.useDailyNoteAsParent) {
-        parentNotePath = this.getDailyNotePath();
-      }
+      // parentNotePath is already set by the modal (either user-selected or pre-filled with daily note)
 
       // Build folder path
       const folderPath = this.settings.noteFolder;
@@ -182,7 +161,10 @@ export class IndependentNoteCreator {
 
       // Generate timestamp and file path
       const timestamp = this.generateTimestamp();
-      const fileName = `${timestamp}.md`;
+      // Format based on settings: "Title (TIMESTAMP).md" or "Title.md"
+      const fileName = this.settings.includeTimestampInTitle
+        ? `${title} (${timestamp}).md`
+        : `${title}.md`;
       const finalFilePath = finalFolderPath
         ? `${finalFolderPath}/${fileName}`
         : fileName;
@@ -193,31 +175,53 @@ export class IndependentNoteCreator {
 
       // Load template and generate content
       const templateContent = await this.loadTemplateContent();
+      const fileNameWithoutExt = fileName.replace(/\.md$/, "");
+
+      // Check if we're using a daily note as parent
+      const isFromDailyNote = this.settings.useDailyNoteAsParent;
+
       const content = this.frontmatterBuilder.generateNoteContent(
         title,
         tag,
         parentNotePath,
+        fileNameWithoutExt,
         templateContent,
+        noteType,
+        isFromDailyNote,
       );
 
       // Create file
       const file = await this.app.vault.create(finalFilePath, content);
 
-      // Create task line
-      const taskLine = `- [ ] ${tag} [[${timestamp}|${title}]]`;
+      // Create task/item line based on note type
+      let itemLine: string;
+      const linkName = this.settings.includeTimestampInTitle
+        ? `${title} (${timestamp})`
+        : title;
 
-      // Insert task in parent note
+      if (noteType === "task-note") {
+        // Task note: - [ ] tag [[linkName|Title]]
+        itemLine = `- [ ] ${tag} [[${linkName}|${title}]]`;
+      } else {
+        // Project note: - tag [[linkName|Title]]
+        itemLine = `- ${tag} [[${linkName}|${title}]]`;
+      }
+
+      // Insert task/item in parent note
       const inserted = await this.taskInserter.insertTask(
         parentNotePath,
-        taskLine,
+        itemLine,
         this.settings.taskInsertPosition,
         this.settings.taskInsertHeading,
       );
 
+      // Open file
+      await this.app.workspace.getLeaf().openFile(file);
+
       if (inserted) {
-        // Open file
-        await this.app.workspace.getLeaf().openFile(file);
         new Notice(`Note created: ${fileName}`);
+      } else {
+        new Notice(`Note created but failed to add to parent: ${fileName}`);
       }
     } catch (error) {
       new Notice(`Error creating note: ${error.message}`);

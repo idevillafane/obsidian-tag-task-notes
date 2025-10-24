@@ -50,12 +50,31 @@ export class EditorMenuHandler {
     editor: Editor,
     view: MarkdownView,
   ): void {
-    // Add "Create note from task" menu item
     const line = editor.getLine(editor.getCursor().line);
-    if (line.match(/^- \[ \]/)) {
+
+    // Check for task line (with checkbox)
+    const isTaskLine = line.match(/^- \[ \]/);
+    // Check for regular item line (without checkbox)
+    const isItemLine =
+      line.match(/^- [^\[]/) || (line.match(/^- $/) && line.trim() === "-");
+
+    // Add "Create note from task" menu item for task lines
+    if (isTaskLine) {
       menu.addItem((item) => {
         item
           .setTitle("Create note from task")
+          .setIcon("file-plus")
+          .onClick(() => {
+            this.taskNoteCreator.createNoteFromTask(editor);
+          });
+      });
+    }
+
+    // Add "Create note from item" menu item for regular item lines
+    if (isItemLine) {
+      menu.addItem((item) => {
+        item
+          .setTitle("Create note from item")
           .setIcon("file-plus")
           .onClick(() => {
             this.taskNoteCreator.createNoteFromTask(editor);

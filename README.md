@@ -10,49 +10,63 @@ Crea notas estructuradas con título personalizado y vinculación automática:
 
 - Usa el icono 📖✓ en la barra lateral o el comando "Create note"
 - Ingresa el título de la nota
+- Elige el tipo de nota: **Task Note** (con checkbox) o **Project Note** (sin checkbox)
 - Selecciona la nota padre (o usa automáticamente la nota diaria)
 - Opcionalmente organiza en Área → Subárea → Proyecto
 - Se crea automáticamente:
-  - Nota con timestamp único (`YYMMDDHHmmss.md`)
-  - Frontmatter con metadata (title, tags, parent, task-status)
+  - Nota con formato configurable: `Title (timestamp).md` o `Title.md`
+  - Frontmatter con metadata según tipo de nota
   - Tag jerárquico (con emojis opcionales)
-  - Task con wikilink en la nota padre
+  - Item con wikilink en la nota padre
+
+**Tipos de notas:**
+- **Task Notes**: Con checkbox `- [ ]`, incluyen campos `done`, `start`, `due`
+- **Project Notes**: Sin checkbox `- `, ideales para proyectos o notas de referencia
 
 **Características avanzadas:**
 - **Nota diaria automática**: Configura el plugin para usar siempre la nota diaria como padre
-- **Posición de inserción flexible**: Inserta la task al inicio, al final, o bajo un heading específico
+- **Posición de inserción flexible**: Inserta el item al inicio, al final, o bajo un heading específico
+- **Timestamp opcional**: Incluye o excluye el timestamp en el nombre del archivo
 - **Respeta divisores**: Inserta correctamente después de líneas divisorias (`---`)
 
 **Ejemplo:**
 ```markdown
-En nota padre (2025-10-23.md):
+En nota padre (2025-10-24.md):
 ## Tasks
 ---
-- [ ] #💼/💻 [[251023143522|Implementar login]]  ← Se agrega automáticamente
+- [ ] #💼/💻 [[Implementar login (251024153022)|Implementar login]]  ← Task note
+- #📚/📖 [[Documentación (251024153045)|Documentación]]              ← Project note
 ```
 
-### 2. Crear Notas desde Tareas (Context Menu)
+### 2. Crear Notas desde Tareas/Items (Context Menu)
 
-Convierte tareas existentes en notas completas:
+Convierte tareas o items existentes en notas completas:
 
-- Posiciona el cursor en una línea de tarea: `- [ ] Mi tarea`
-- Click derecho → "Create note from task"
+- Posiciona el cursor en una línea:
+  - `- [ ] Mi tarea` → Crea **Task Note**
+  - `- Mi proyecto` → Crea **Project Note**
+- Click derecho → "Create note from task" o "Create note from item"
+- El título es editable en el modal
 - Selecciona la ubicación jerárquica: Área → Subárea → Proyecto
-- La tarea se transforma en un wikilink con tag
+- La línea se transforma en un wikilink con tag
 
 **Ejemplo:**
 ```markdown
 Antes:  - [ ] Implementar login
-Después: - [ ] #💼/💻 [[251023143522|Implementar login]]
+Después: - [ ] #💼/💻 [[Implementar login (251024153022)|Implementar login]]
+
+Antes:  - Documentación del proyecto
+Después: - #📚/📖 [[Documentación del proyecto (251024153045)|Documentación del proyecto]]
 ```
 
-### 3. Sincronización Bidireccional de Estados
+### 3. Sincronización Bidireccional de Estados (Solo Task Notes)
 
-Las tareas y sus notas mantienen sincronizado el estado automáticamente:
+Las **task notes** y sus checkboxes mantienen sincronizado el estado automáticamente:
 
-- **Marcar checkbox en tarea** → actualiza `task-status: true` en frontmatter
-- **Cambiar `task-status` en frontmatter** → marca/desmarca checkbox en tarea
+- **Marcar checkbox en tarea** → actualiza `done: true` en frontmatter
+- **Cambiar `done` en frontmatter** → marca/desmarca checkbox en tarea
 - Sincronización en tiempo real, sin intervención manual
+- **Project notes** no tienen sincronización (no tienen checkbox ni campo `done`)
 
 ### 4. Renombrar Tags
 
@@ -125,6 +139,7 @@ src/
 │   └── SettingsTab.ts
 │
 └── ui/                    # UI components
+    ├── BaseNoteModal.ts          # ⭐ Base class for modals
     ├── ConfirmModal.ts
     ├── IndependentNoteModal.ts
     ├── Progress.ts
@@ -145,12 +160,14 @@ src/
 - **Dependency Injection:** Servicios inyectados en constructores
 - **Command Pattern:** Comandos encapsulados y reutilizables
 - **Service Layer:** Lógica de negocio separada de UI
-- **Handler Pattern:** Eventos manejados externamente
+- **Handler Pattern:** Eventos manejados externalmente
+- **Inheritance:** `BaseNoteModal` encapsula funcionalidad compartida entre modales
 
 **Modular y Testeable:**
 - Cada servicio es independiente
 - Fácil crear mocks para testing
 - Responsabilidades claras y separadas
+- Componentes UI reutilizables
 
 ### Componentes Principales
 
@@ -182,8 +199,13 @@ src/
 - `EmojiMapService`: Carga y generación de emoji maps
 
 #### UI Components (100% Nativos)
-- `IndependentNoteModal`: Modal para crear notas con título y padre personalizados
-- `TaskNoteModal`: Selector jerárquico de ubicación para notas desde tareas
+- `BaseNoteModal`: Clase base abstracta con funcionalidad compartida para modales de creación de notas
+  - `createTitleInput()`: Campo de título reutilizable
+  - `createOrganizationFields()`: Campos Area/Subarea/Project
+  - `createPathPreview()`: Preview de ubicación
+  - `updatePathPreview()`: Actualización dinámica del preview
+- `IndependentNoteModal`: Modal para crear notas independientes (ribbon/command palette)
+- `TaskNoteModal`: Modal para crear notas desde tareas/items existentes
 - `PromptModal`: Input de texto con validación
 - `ConfirmModal`: Diálogo de confirmación
 - `Progress`: Barra de progreso con cancelación
@@ -199,6 +221,7 @@ src/
   noteFolder: string,                    // Carpeta base para notas
   useTemplate: boolean,                  // Usar template personalizado
   templatePath: string,                  // Ruta al template
+  includeTimestampInTitle: boolean,      // Incluir timestamp en nombre del archivo
   
   // Métodos de activación (siempre habilitados: Command Palette y Hotkeys)
   enableContextMenu: boolean,            // Context menu en editor
@@ -214,11 +237,45 @@ src/
   emojiMapPath: string,                  // Ruta al emoji map
   
   // Creación de notas independientes
+  defaultNoteType: "task-note" | "project-note",  // Tipo de nota por defecto
   useDailyNoteAsParent: boolean,         // Usar nota diaria automáticamente
   taskInsertPosition: "end" | "start" | "heading",  // Posición de inserción
   taskInsertHeading: string              // Nombre del heading (si position = "heading")
 }
 ```
+
+### Frontmatter de Notas
+
+Las notas creadas tienen frontmatter diferente según su tipo:
+
+**Task Notes:**
+```yaml
+---
+title: Implementar login
+tags:
+  - work/development
+parent: "[[2025-10-24]]"
+category: "tag-task-note"
+created: 24/10/2025 15:30
+start:
+due:
+done: false
+---
+```
+
+**Project Notes:**
+```yaml
+---
+title: Documentación del proyecto
+tags:
+  - work/documentation
+parent: "[[2025-10-24]]"
+category: "tag-project-note"
+created: 24/10/2025 15:30
+---
+```
+
+Los campos `start` y `due` en task notes están vacíos para que los completes manualmente según necesites.
 
 ### Templates
 

@@ -1,5 +1,5 @@
 import { App, Editor, MarkdownView, Notice, TFile, TFolder } from "obsidian";
-import { PluginSettings } from "../settings/Settings";
+import { PluginSettings, NoteType } from "../settings/Settings";
 import { TaskNoteModal } from "../ui/TaskNoteModal";
 import { TemplateProcessor } from "../services/template/TemplateProcessor";
 import { FrontmatterBuilder } from "../services/template/FrontmatterBuilder";
@@ -26,7 +26,10 @@ export class TaskNoteCreator {
 
     // Initialize specialized services
     this.templateProcessor = new TemplateProcessor(app);
-    this.frontmatterBuilder = new FrontmatterBuilder(this.templateProcessor);
+    this.frontmatterBuilder = new FrontmatterBuilder(
+      this.templateProcessor,
+      settings,
+    );
     this.emojiTagBuilder = new EmojiTagBuilder(
       emojiMap,
       settings.enableEmojiTags,
@@ -114,21 +117,35 @@ export class TaskNoteCreator {
   }
 
   /**
-   * Main method: Create a note from a task line
+   * Main method: Create a note from a task line or regular item
    */
   async createNoteFromTask(editor: Editor): Promise<void> {
     const cursor = editor.getCursor();
     const line = editor.getLine(cursor.line);
 
+    // Try to match task line (with checkbox)
     const taskMatch = line.match(/^- \[ \] (.+)$/);
-    if (!taskMatch) {
-      new Notice("Cursor is not on a task line");
+    // Try to match regular item (without checkbox)
+    const itemMatch = line.match(/^- (.+)$/);
+
+    let noteType: NoteType;
+    let itemText: string;
+
+    if (taskMatch) {
+      // It's a task note
+      noteType = "task-note";
+      itemText = taskMatch[1].trim();
+    } else if (itemMatch && !line.includes("[ ]")) {
+      // It's a project note (regular item without checkbox)
+      noteType = "project-note";
+      itemText = itemMatch[1].trim();
+    } else {
+      new Notice("Cursor is not on a task or item line");
       return;
     }
 
-    const taskText = taskMatch[1].trim();
-    if (!taskText) {
-      new Notice("Task is empty");
+    if (!itemText) {
+      new Notice("Item is empty");
       return;
     }
 
@@ -139,13 +156,16 @@ export class TaskNoteCreator {
       this.settings.noteFolder,
       this.settings,
       this.emojiMap,
-      async (area, subarea, project) => {
+      itemText,
+      noteType === "task-note",
+      async (title, area, subarea, project) => {
         await this.createNote(
-          taskText,
+          title,
           parentNotePath,
           area,
           subarea,
           project,
+          noteType,
           editor,
           cursor.line,
         );
@@ -164,6 +184,7 @@ export class TaskNoteCreator {
     area: string,
     subarea: string,
     project: string,
+    noteType: NoteType,
     editor: Editor,
     lineNumber: number,
   ): Promise<void> {
@@ -181,7 +202,10 @@ export class TaskNoteCreator {
 
       // Generate timestamp and file path
       const timestamp = this.generateTimestamp();
-      const fileName = `${timestamp}.md`;
+      // Format based on settings: "Title (TIMESTAMP).md" or "Title.md"
+      const fileName = this.settings.includeTimestampInTitle
+        ? `${taskText} (${timestamp}).md`
+        : `${taskText}.md`;
       const finalFilePath = finalFolderPath
         ? `${finalFolderPath}/${fileName}`
         : fileName;
@@ -192,18 +216,32 @@ export class TaskNoteCreator {
 
       // Load template and generate content
       const templateContent = await this.loadTemplateContent();
+      const fileNameWithoutExt = fileName.replace(/\.md$/, "");
       const content = this.frontmatterBuilder.generateNoteContent(
         taskText,
         tag,
         parentNotePath,
+        fileNameWithoutExt,
         templateContent,
+        noteType,
       );
 
       // Create file
       const file = await this.app.vault.create(finalFilePath, content);
 
-      // Update task line
-      const newLine = `- [ ] ${tag} [[${timestamp}|${taskText}]]`;
+      // Update line based on note type
+      let newLine: string;
+      const linkName = this.settings.includeTimestampInTitle
+        ? `${taskText} (${timestamp})`
+        : taskText;
+
+      if (noteType === "task-note") {
+        // Task note: - [ ] tag [[linkName|Title]]
+        newLine = `- [ ] ${tag} [[${linkName}|${taskText}]]`;
+      } else {
+        // Project note: - tag [[linkName|Title]]
+        newLine = `- ${tag} [[${linkName}|${taskText}]]`;
+      }
       editor.setLine(lineNumber, newLine);
 
       // Open file

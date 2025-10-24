@@ -24,10 +24,19 @@ export class TaskInserter {
     }
 
     // Get the file
-    const file = this.app.vault.getAbstractFileByPath(normalizedPath);
-    if (!(file instanceof TFile)) {
-      new Notice(`Parent note not found: ${parentNotePath}`);
-      return false;
+    let file: TFile | null = null;
+    const abstractFile = this.app.vault.getAbstractFileByPath(normalizedPath);
+
+    // If file doesn't exist, create it (important for daily notes)
+    if (abstractFile instanceof TFile) {
+      file = abstractFile;
+    } else {
+      try {
+        file = await this.app.vault.create(normalizedPath, "");
+      } catch (error) {
+        new Notice(`Could not create or find parent note: ${parentNotePath}`);
+        return false;
+      }
     }
 
     // Read current content

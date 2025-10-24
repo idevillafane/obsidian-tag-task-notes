@@ -84,6 +84,20 @@ export class TaskNoteSettingsTab extends PluginSettingTab {
       ? ""
       : "none";
 
+    new Setting(containerEl)
+      .setName("Include timestamp in filename")
+      .setDesc(
+        "Add timestamp to the end of the filename: 'Your title (YYMMDDHHmm)'",
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.includeTimestampInTitle)
+          .onChange(async (value) => {
+            this.plugin.settings.includeTimestampInTitle = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
     containerEl.createEl("h3", { text: "Note Organization" });
 
     let subareaSetting: Setting;
@@ -217,6 +231,24 @@ export class TaskNoteSettingsTab extends PluginSettingTab {
     containerEl.createEl("h3", { text: "Independent Note Creation" });
 
     new Setting(containerEl)
+      .setName("Default to task note")
+      .setDesc(
+        "When enabled, notes created from ribbon/command palette will be task notes. When disabled, they will be project notes.",
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.defaultNoteType === "task-note")
+          .onChange(async (value) => {
+            this.plugin.settings.defaultNoteType = value
+              ? "task-note"
+              : "project-note";
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    let skipParentSetting: Setting;
+
+    new Setting(containerEl)
       .setName("Use daily note as parent")
       .setDesc(
         "Automatically use today's daily note as the parent note (skips parent selection in modal)",
@@ -227,8 +259,32 @@ export class TaskNoteSettingsTab extends PluginSettingTab {
           .onChange(async (value) => {
             this.plugin.settings.useDailyNoteAsParent = value;
             await this.plugin.saveSettings();
+            // Show/hide skip parent setting
+            if (skipParentSetting) {
+              skipParentSetting.settingEl.style.display = value ? "" : "none";
+            }
           }),
       );
+
+    skipParentSetting = new Setting(containerEl)
+      .setName("Skip parent property from daily note")
+      .setDesc(
+        "Don't create the 'parent' property in frontmatter when creating notes from a daily note",
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.skipParentFromDailyNote)
+          .onChange(async (value) => {
+            this.plugin.settings.skipParentFromDailyNote = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    // Initially hide/show based on current setting
+    skipParentSetting.settingEl.style.display = this.plugin.settings
+      .useDailyNoteAsParent
+      ? ""
+      : "none";
 
     let headingSetting: Setting;
 
@@ -270,5 +326,75 @@ export class TaskNoteSettingsTab extends PluginSettingTab {
     // Initially hide/show based on current setting
     headingSetting.settingEl.style.display =
       this.plugin.settings.taskInsertPosition === "heading" ? "" : "none";
+
+    containerEl.createEl("h3", { text: "Date and Time Format" });
+
+    let dateFormatSetting: Setting;
+    let timeFormatSetting: Setting;
+
+    new Setting(containerEl)
+      .setName("Customize date and time format")
+      .setDesc(
+        "Enable custom date and time formats using moment.js format strings",
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.customizeDateTimeFormat)
+          .onChange(async (value) => {
+            this.plugin.settings.customizeDateTimeFormat = value;
+            await this.plugin.saveSettings();
+            // Show/hide format settings
+            if (dateFormatSetting) {
+              dateFormatSetting.settingEl.style.display = value ? "" : "none";
+            }
+            if (timeFormatSetting) {
+              timeFormatSetting.settingEl.style.display = value ? "" : "none";
+            }
+          }),
+      );
+
+    dateFormatSetting = new Setting(containerEl)
+      .setName("Custom date format")
+      .setDesc(
+        "Moment.js date format (e.g., DD/MM/YYYY or DD/MM/YY). See momentjs.com/docs/#/displaying/format/",
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("DD/MM/YYYY")
+          .setValue(this.plugin.settings.customDateFormat)
+          .onChange(async (value) => {
+            this.plugin.settings.customDateFormat = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    timeFormatSetting = new Setting(containerEl)
+      .setName("Custom time format")
+      .setDesc(
+        "Moment.js time format (e.g., HH:mm for 24h or hh:mm A for 12h). Used for start and due fields.",
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("HH:mm")
+          .setValue(this.plugin.settings.customTimeFormat)
+          .onChange(async (value) => {
+            this.plugin.settings.customTimeFormat = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Field format summary")
+      .setDesc("created: date only | start and due: date + time")
+      .setClass("setting-item-description");
+
+    // Initially hide/show based on current setting
+    const showDateTimeSettings = this.plugin.settings.customizeDateTimeFormat;
+    dateFormatSetting.settingEl.style.display = showDateTimeSettings
+      ? ""
+      : "none";
+    timeFormatSetting.settingEl.style.display = showDateTimeSettings
+      ? ""
+      : "none";
   }
 }

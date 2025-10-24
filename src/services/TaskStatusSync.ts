@@ -30,23 +30,32 @@ export class TaskStatusSync {
   }
 
   /**
-   * Extrae el timestamp del wikilink en una línea TTN
-   * Formato: - [ ] #tag [[timestamp|text]] o - [x] #tag [[timestamp|text]]
+   * Extrae el nombre del archivo (sin extensión) del wikilink en una línea TTN
+   * Formato antiguo: - [ ] #tag [[timestamp|text]]
+   * Formato nuevo: - [ ] #tag [[Title (timestamp)|text]]
    */
-  private extractTimestampFromLine(line: string): string | null {
-    const match = line.match(/\[\[(\d{12})\|/);
-    return match ? match[1] : null;
+  private extractFileNameFromLine(line: string): string | null {
+    // Try new format first: [[Title (timestamp)|text]]
+    const newFormatMatch = line.match(/\[\[([^\]]+?)\s*\([^)]+\)\|/);
+    if (newFormatMatch) {
+      return newFormatMatch[0].match(/\[\[([^\]|]+)/)?.[1] || null;
+    }
+
+    // Fallback to old format: [[timestamp|text]]
+    const oldFormatMatch = line.match(/\[\[(\d{12})\|/);
+    return oldFormatMatch ? oldFormatMatch[1] : null;
   }
 
   /**
-   * Encuentra el archivo correspondiente al timestamp
+   * Encuentra el archivo correspondiente al nombre (con o sin timestamp)
    */
-  private async findFileByTimestamp(timestamp: string): Promise<TFile | null> {
-    const fileName = `${timestamp}.md`;
+  private async findFileByName(fileName: string): Promise<TFile | null> {
+    // Add .md extension if not present
+    const fullFileName = fileName.endsWith(".md") ? fileName : `${fileName}.md`;
     const files = this.app.vault.getMarkdownFiles();
 
     for (const file of files) {
-      if (file.name === fileName) {
+      if (file.name === fullFileName) {
         return file;
       }
     }
@@ -55,9 +64,35 @@ export class TaskStatusSync {
   }
 
   /**
-   * Actualiza el task-status en el frontmatter de un archivo
+   * Verifica si un archivo es una task-note (tiene category: "tag-task-note")
+   */
+  private async isTaskNote(file: TFile): Promise<boolean> {
+    const content = await this.app.vault.read(file);
+    const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+
+    if (!frontmatterMatch) {
+      return false;
+    }
+
+    let frontmatter: any;
+    try {
+      frontmatter = parseYaml(frontmatterMatch[1]);
+    } catch (e) {
+      return false;
+    }
+
+    return frontmatter.category === "tag-task-note";
+  }
+
+  /**
+   * Actualiza el done status en el frontmatter de un archivo (solo para task-notes)
    */
   async updateTaskStatusInFile(file: TFile, checked: boolean): Promise<void> {
+    // Verificar que sea una task-note
+    if (!(await this.isTaskNote(file))) {
+      return;
+    }
+
     // Prevenir loop: si ya estamos actualizando este archivo, salir
     if (this.isUpdating(file.path)) {
       return;
@@ -87,7 +122,7 @@ export class TaskStatusSync {
     }
 
     // Si el valor ya es el correcto, no hacer nada
-    if (frontmatter["task-status"] === checked) {
+    if (frontmatter["done"] === checked) {
       return;
     }
 
@@ -95,8 +130,8 @@ export class TaskStatusSync {
     this.setUpdating(file.path, true);
 
     try {
-      // Actualizar task-status
-      frontmatter["task-status"] = checked;
+      // Actualizar done status
+      frontmatter["done"] = checked;
 
       // Reconstruir contenido
       const newFrontmatter = stringifyYaml(frontmatter).trim();
@@ -110,11 +145,11 @@ export class TaskStatusSync {
   }
 
   /**
-   * Actualiza el checkbox en la línea TTN del archivo parent
+   * Actualiza el checkbox en la línea TTN del archivo parent (solo para task-notes)
    */
   async updateCheckboxInParent(
     parentPath: string,
-    timestamp: string,
+    fileName: string,
     checked: boolean,
   ): Promise<void> {
     // Prevenir loop: si ya estamos actualizando este archivo, salir
@@ -131,12 +166,17 @@ export class TaskStatusSync {
     const content = await this.app.vault.read(parentFile);
     const lines = content.split("\n");
 
-    // Buscar la línea con el timestamp
+    // Buscar la línea con el nombre de archivo
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      const lineTimestamp = this.extractTimestampFromLine(line);
+      const lineFileName = this.extractFileNameFromLine(line);
 
-      if (lineTimestamp === timestamp) {
+      if (lineFileName === fileName) {
+        // Solo procesar si es una línea con checkbox (task-note)
+        if (!/^- \[([ x])\]/.test(line)) {
+          return; // No es una task line, es una project note
+        }
+
         // Verificar si el checkbox ya está en el estado correcto
         const currentChecked = /^- \[x\]/.test(line);
         if (currentChecked === checked) {
@@ -166,7 +206,7 @@ export class TaskStatusSync {
   }
 
   /**
-   * Maneja el cambio de checkbox en una línea TTN
+   * Maneja el cambio de checkbox en una línea TTN (solo para task-notes)
    * Se llama cuando el usuario marca/desmarca un checkbox
    */
   async handleCheckboxChange(
@@ -182,14 +222,20 @@ export class TaskStatusSync {
     }
 
     const lineContent = lines[line];
-    const timestamp = this.extractTimestampFromLine(lineContent);
 
-    if (!timestamp) {
+    // Solo procesar líneas con checkbox (task-notes)
+    if (!/^- \[([ x])\]/.test(lineContent)) {
+      return;
+    }
+
+    const fileName = this.extractFileNameFromLine(lineContent);
+
+    if (!fileName) {
       return;
     }
 
     // Buscar el archivo vinculado
-    const linkedFile = await this.findFileByTimestamp(timestamp);
+    const linkedFile = await this.findFileByName(fileName);
 
     if (linkedFile) {
       await this.updateTaskStatusInFile(linkedFile, checked);
@@ -197,13 +243,18 @@ export class TaskStatusSync {
   }
 
   /**
-   * Maneja el cambio de task-status en el frontmatter
-   * Se llama cuando el usuario cambia la propiedad en el frontmatter
+   * Maneja el cambio de done status en el frontmatter (solo para task-notes)
+   * Se llama cuando el usuario cambia la propiedad done en el frontmatter
    */
   async handleTaskStatusChange(
     file: TFile,
-    taskStatus: boolean,
+    doneStatus: boolean,
   ): Promise<void> {
+    // Verificar que sea una task-note
+    if (!(await this.isTaskNote(file))) {
+      return;
+    }
+
     const content = await this.app.vault.read(file);
 
     // Extraer frontmatter para obtener parent
@@ -235,9 +286,9 @@ export class TaskStatusSync {
 
     const parentPath = parentMatch[1];
 
-    // El timestamp es el nombre del archivo sin extensión
-    const timestamp = file.basename;
+    // El nombre del archivo sin extensión (puede ser "Title (timestamp)" o solo "timestamp")
+    const fileName = file.basename;
 
-    await this.updateCheckboxInParent(parentPath, timestamp, taskStatus);
+    await this.updateCheckboxInParent(parentPath, fileName, doneStatus);
   }
 }

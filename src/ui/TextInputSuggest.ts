@@ -354,7 +354,12 @@ export class ProjectSuggest extends TextInputSuggest<TFolder> {
         const parts = tag.split("/");
         if (parts.length >= 3) {
           const projectPart = parts[parts.length - 1];
-          el.setText(`${projectPart} (${folder.name})`);
+          // If the project part is the same as the folder name, just show the name.
+          if (projectPart !== folder.name) {
+            el.setText(`${projectPart} ${folder.name}`);
+          } else {
+            el.setText(folder.name);
+          }
         } else {
           el.setText(folder.name);
         }

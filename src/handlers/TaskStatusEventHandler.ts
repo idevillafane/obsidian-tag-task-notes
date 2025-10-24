@@ -24,7 +24,7 @@ export class TaskStatusEventHandler {
   }
 
   /**
-   * Event 1: Detect checkbox changes in TTN lines
+   * Event 1: Detect checkbox changes in TTN lines (only for task-notes)
    * When the user checks/unchecks a checkbox in a TTN line
    */
   private registerCheckboxChangeHandler(): void {
@@ -39,8 +39,9 @@ export class TaskStatusEventHandler {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
 
-        // Detect TTN lines: - [ ] #tag [[timestamp|text]] or - [x] #tag [[timestamp|text]]
-        const ttnMatch = line.match(/^- \[([ x])\] #.*\[\[(\d{12})\|/);
+        // Detect task lines with checkbox: - [ ] #tag [[...]] or - [x] #tag [[...]]
+        // Supports both old format [[timestamp|text]] and new format [[Title (timestamp)|text]]
+        const ttnMatch = line.match(/^- \[([ x])\] #.*\[\[/);
 
         if (ttnMatch) {
           const checked = ttnMatch[1] === "x";
@@ -53,8 +54,8 @@ export class TaskStatusEventHandler {
   }
 
   /**
-   * Event 2: Detect changes in frontmatter (task-status)
-   * When the user changes the task-status property in frontmatter
+   * Event 2: Detect changes in frontmatter (done status, only for task-notes)
+   * When the user changes the done property in frontmatter
    */
   private registerFrontmatterChangeHandler(): void {
     const eventRef = this.app.metadataCache.on("changed", async (file) => {
@@ -63,11 +64,12 @@ export class TaskStatusEventHandler {
       const metadata = this.app.metadataCache.getFileCache(file);
 
       if (metadata?.frontmatter) {
-        const taskStatus = metadata.frontmatter["task-status"];
+        const category = metadata.frontmatter["category"];
+        const doneStatus = metadata.frontmatter["done"];
 
-        // Only process if task-status is defined
-        if (taskStatus !== undefined) {
-          await this.taskStatusSync.handleTaskStatusChange(file, taskStatus);
+        // Only process if it's a task-note and done is defined
+        if (category === "tag-task-note" && doneStatus !== undefined) {
+          await this.taskStatusSync.handleTaskStatusChange(file, doneStatus);
         }
       }
     });
